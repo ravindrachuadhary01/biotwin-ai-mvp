@@ -509,48 +509,49 @@ with overview_tab:
             use_container_width=True
         )
 
-    with right:
+   
+with right:
+    st.markdown("### Twin snapshot")
 
-        st.markdown("### Twin snapshot")
+    st.markdown(
+        f"""
+        <div class="panel">
+            <div class="small-muted">PROFILE TOKEN</div>
 
-        st.markdown(
-            f"""
-            <div class="panel">
-                <div class="small-muted">PROFILE TOKEN</div>
-
-                <div style="font:500 1.1rem 'DM Mono';color:#00f5d4">
-                    BT-{demo_token}
-                </div>
-
-                <hr style="border-color:rgba(180,205,230,.12)">
-
-                <div class="small-muted">SCENARIO PARAMETERS</div>
-
-                <p><b>Age:</b> {age} years</p>
-                <p><b>BMI input:</b> {bmi:.1f} ({bmi_category})</p>
-                <p><b>Activity:</b> {activity:.1f} hours/week</p>
-                <p><b>Sleep:</b> {sleep_hours:.1f} hours</p>
-                <p><b>Stress setting:</b> {stress}/10</p>
+            <div style="font:500 1.1rem 'DM Mono';color:#00f5d4">
+                BT-{demo_token}
             </div>
-            """,
-            unsafe_allow_html=True
-        )
 
-        st.markdown("### Signal summary")
+            <hr style="border-color:rgba(180,205,230,.12)">
 
-        st.metric(
-            "Peak-to-start change",
-            f"{peak_value - baseline_glucose:+.1f}"
-        )
+            <div class="small-muted">SCENARIO PARAMETERS</div>
 
-        st.metric(
-            "Display-band time",
-            f"{time_in_demo_band:.1f}%"
-        )
+            <p><b>Age:</b> {age} years</p>
+            <p><b>BMI input:</b> {bmi:.1f} ({bmi_category})</p>
+            <p><b>Activity:</b> {activity:.1f} hours/week</p>
+            <p><b>Sleep:</b> {sleep_hours:.1f} hours</p>
+            <p><b>Stress setting:</b> {stress}/10</p>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
-        st.caption(
-            "These values describe this toy simulation only."
-        )
+    st.markdown("### Signal summary")
+
+    st.metric(
+        "Peak-to-start change",
+        f"{peak_value - baseline_glucose:+.1f}"
+    )
+
+    st.metric(
+        "Display-band time",
+        f"{time_in_demo_band:.1f}%"
+    )
+
+    st.caption(
+        "These values describe this toy simulation only."
+    )
+
 
     st.markdown("### System architecture")
 
