@@ -1,228 +1,481 @@
-import streamlit as st
-import pandas as pd
-import numpy as np
-import re
-import json
 import hashlib
 from datetime import datetime
-from pypdf import PdfReader
-from scipy.integrate import odeint
-from scipy import stats
-from sklearn.datasets import load_diabetes
-from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import BayesianRidge
 
-# =========================================================
-# 1. INSTITUTIONAL CLINICAL UI & STYLING
-# =========================================================
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+
+# ============================================================
+# BioTwin AI — Educational Human Digital Twin Dashboard
+# ============================================================
+# IMPORTANT:
+# This is an educational / synthetic-data demonstration only.
+# It is NOT a medical device, diagnostic system, or treatment tool.
+# Do not use it to make medication, dosing, or care decisions.
+# ============================================================
+
 st.set_page_config(
-    page_title="BioTwin AI v3.0 | Quantitative Systems Pharmacology & Digital Twin",
+    page_title="BioTwin AI | Human Digital Twin",
     page_icon="🧬",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-st.markdown("""
-    <style>
-    .hero-box {
-        background: linear-gradient(135deg, #091e2c 0%, #16384c 55%, #1f5673 100%);
-        padding: 22px 28px;
-        border-radius: 12px;
-        color: white;
-        margin-bottom: 18px;
-        border-left: 6px solid #00e676;
-    }
-    .hero-box h1 {margin: 0; font-size: 1.95rem; color: #ffffff; letter-spacing: -0.5px;}
-    .hero-box p {margin: 6px 0 0 0; font-size: 0.98rem; color: #b0bec5;}
-    .badge {
-        display: inline-block;
-        background-color: #e8f5e9;
-        color: #1b5e20;
-        padding: 4px 10px;
-        border-radius: 5px;
-        font-size: 0.78rem;
-        font-weight: 700;
-        border: 1px solid #81c784;
-        margin-right: 8px;
-    }
-    </style>
-    <div class="hero-box">
-        <h1>🧬 BioTwin AI v3.0 — Hybrid Mechanistic & ML Human Digital Twin</h1>
-        <p>Bergman ODE Glucose-Insulin Dynamics • PK/PD Dose-Response Titration • In-Silico Randomized Clinical Trials (RCT) • HL7 FHIR Export</p>
-    </div>
-""", unsafe_allow_html=True)
-
+# ---------------------------- Theme ----------------------------
 st.markdown(
-    '<span class="badge">⚙️ Hybrid Core: Mechanistic ODE + Bayesian Ensemble</span>'
-    '<span class="badge">🧪 PK/PD Dose-Toxicity Engine</span>'
-    '<span class="badge">🔒 DPDP / HIPAA SHA-256 Zero-PHI</span>'
-    '<span class="badge">🏥 HL7 FHIR R4 Ready</span>',
-    unsafe_allow_html=True
-)
-st.write("")
+    """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
 
-# =========================================================
-# 2. HYBRID ENGINE: BAYESIAN ML + MECHANISTIC ODE PHYSIOLOGY
-# =========================================================
-@st.cache_resource
-def load_hybrid_engine():
-    diabetes = load_diabetes(as_frame=True)
-    df = diabetes.frame
-    df.columns = [
-        'Age', 'Sex', 'BMI', 'Blood_Pressure', 'Total_Cholesterol',
-        'LDL', 'HDL', 'TCH', 'Triglycerides', 'Blood_Sugar', 'Progression_Index'
-    ]
-    X = df.drop('Progression_Index', axis=1)
-    y = df['Progression_Index']
-
-    m_gbr = GradientBoostingRegressor(n_estimators=250, learning_rate=0.04, max_depth=3, random_state=42).fit(X, y)
-    m_rf = RandomForestRegressor(n_estimators=200, max_depth=6, random_state=42).fit(X, y)
-    m_bayes = BayesianRidge().fit(X, y)
-    return (m_gbr, m_rf, m_bayes), X
-
-models, X_ref = load_hybrid_engine()
-
-def predict_ensemble(vec):
-    preds = np.array([m.predict(vec)[0] for m in models])
-    mean_val = float(np.mean(preds))
-    std_val = float(np.std(preds))
-    return mean_val, max(25.0, mean_val - 1.96 * std_val), min(350.0, mean_val + 1.96 * std_val)
-
-def clinical_to_vector(age, sex, bmi, bp, chol, ldl, hdl, trig, sugar):
-    vec = X_ref.iloc[[0]].copy()
-    vec['Age'] = (age - 48.5) / 13.1 * 0.047
-    vec['Sex'] = 0.05068 if sex == "Male" else -0.04464
-    vec['BMI'] = (bmi - 26.3) / 4.4 * 0.047
-    vec['Blood_Pressure'] = (bp - 94.6) / 13.8 * 0.047
-    vec['Total_Cholesterol'] = (chol - 189.1) / 34.6 * 0.047
-    vec['LDL'] = (ldl - 115.4) / 30.4 * 0.047
-    vec['HDL'] = (hdl - 49.7) / 12.9 * 0.047
-    vec['TCH'] = (chol / max(hdl, 1) - 4.07) / 1.29 * 0.047
-    vec['Triglycerides'] = (np.log(max(trig, 40)) - 4.64) / 0.52 * 0.047
-    vec['Blood_Sugar'] = (sugar - 91.2) / 11.5 * 0.047
-    return vec
-
-# Mechanistic Bergman Minimal Model (ODEs for 24-Hour Glucose-Insulin Dynamics)
-def simulate_24h_glucose_ode(fasting_glucose, bmi, drug_name, dose_mg):
-    t = np.linspace(0, 24, 288)  # 5-minute resolution over 24 hours
-    # Insulin sensitivity inversely scales with BMI and fasting glucose
-    Si = max(0.15, 1.2 - (bmi - 22.0) * 0.035 - (fasting_glucose - 90.0) * 0.004)
-    
-    # Pharmacodynamic (PD) Hill Equation Emax drug effect
-    drug_params = {
-        "None (Untreated Baseline)": {"emax": 0.0, "ec50": 1.0, "sens_boost": 0.0},
-        "Metformin (Oral Biguanide)": {"emax": 0.32, "ec50": 750.0, "sens_boost": 0.35},
-        "Semaglutide (GLP-1 Agonist)": {"emax": 0.45, "ec50": 0.5, "sens_boost": 0.55},
-        "Empagliflozin (SGLT2 Inhibitor)": {"emax": 0.36, "ec50": 10.0, "sens_boost": 0.25},
+    html, body, [class*="css"] { font-family: 'Manrope', sans-serif; }
+    .stApp {
+        background:
+          radial-gradient(circle at 8% 0%, rgba(0,245,212,.10), transparent 27%),
+          radial-gradient(circle at 95% 8%, rgba(123,97,255,.13), transparent 25%),
+          linear-gradient(135deg, #050914 0%, #091323 55%, #07101d 100%);
+        color: #e8f0fb;
     }
-    p = drug_params[drug_name]
-    drug_effect = (p["emax"] * dose_mg) / (p["ec50"] + dose_mg) if dose_mg > 0 else 0.0
-    effective_Si = Si * (1.0 + p["sens_boost"] * (drug_effect / max(p["emax"], 1e-5)))
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #081321 0%, #0b1727 100%);
+        border-right: 1px solid rgba(0,245,212,.16);
+    }
+    [data-testid="stHeader"] { background: rgba(0,0,0,0); }
+    .block-container { padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1500px; }
+    .hero {
+        padding: 28px 30px; border-radius: 22px; margin-bottom: 20px;
+        background: linear-gradient(120deg, rgba(12,35,57,.96), rgba(22,20,54,.88));
+        border: 1px solid rgba(0,245,212,.28);
+        box-shadow: 0 15px 50px rgba(0,0,0,.25), inset 0 1px rgba(255,255,255,.05);
+    }
+    .hero h1 {
+        margin: 0; font-size: clamp(2rem, 4vw, 3.1rem); font-weight: 800;
+        letter-spacing: -1.5px;
+        background: linear-gradient(90deg,#00f5d4,#00bbf9,#a78bfa);
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero p { color: #a8b8cc; margin: 8px 0 0 0; font-size: 1rem; }
+    .eyebrow { color:#00f5d4; font-family:'DM Mono',monospace; font-size:.72rem; letter-spacing:2px; }
+    .pill {
+        display:inline-block; margin:14px 7px 0 0; padding:6px 11px;
+        border-radius:30px; color:#8fffee; background:rgba(0,245,212,.08);
+        border:1px solid rgba(0,245,212,.23); font-size:.72rem;
+    }
+    .metric {
+        background: linear-gradient(145deg, rgba(17,35,56,.94), rgba(10,23,39,.94));
+        border:1px solid rgba(151,181,214,.14); border-top:2px solid #00d8c0;
+        border-radius:16px; padding:17px 18px; min-height:118px;
+        box-shadow:0 8px 25px rgba(0,0,0,.18);
+    }
+    .metric-label { color:#93a8bf; font-size:.72rem; text-transform:uppercase; letter-spacing:1.2px; }
+    .metric-value { color:#f4f8ff; font-size:1.8rem; font-weight:800; margin-top:5px; }
+    .metric-note { color:#7ee9dc; font-size:.76rem; margin-top:3px; }
+    .panel {
+        background:rgba(12,27,45,.72); border:1px solid rgba(151,181,214,.13);
+        border-radius:18px; padding:18px 20px; margin-bottom:12px;
+    }
+    .small-muted { color:#91a4ba; font-size:.82rem; }
+    .section-title { font-size:1.05rem; font-weight:800; color:#eaf4ff; margin-bottom:2px; }
+    div[data-testid="stMetric"] {
+        background:rgba(15,31,50,.72); border:1px solid rgba(151,181,214,.13);
+        padding:12px 14px; border-radius:14px;
+    }
+    div[data-testid="stMetricLabel"] { color:#9bb0c8; }
+    .stButton>button {
+        border-radius:10px; border:1px solid rgba(0,245,212,.45);
+        background:linear-gradient(90deg,#087f82,#1766a5); color:white; font-weight:700;
+    }
+    .stButton>button:hover { border-color:#00f5d4; color:white; }
+    .stTabs [data-baseweb="tab"] { color:#a9bdd2; }
+    .stTabs [aria-selected="true"] { color:#00f5d4 !important; }
+    footer { visibility:hidden; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
-    def bergman_odes(y, time):
-        G, X_ins, I = y
-        # Meal glucose spikes at Breakfast (8h), Lunch (13h), Dinner (20h)
-        meal_flux = (
-            45.0 * np.exp(-((time - 8.0) ** 2) / 0.4) +
-            60.0 * np.exp(-((time - 13.0) ** 2) / 0.5) +
-            55.0 * np.exp(-((time - 20.0) ** 2) / 0.5)
+# ---------------------------- Helpers ----------------------------
+def stable_demo_id(label: str) -> str:
+    """Create a short display token; this is not encryption or anonymization."""
+    return hashlib.sha256(label.encode("utf-8")).hexdigest()[:10].upper()
+
+
+def make_chart_layout(fig, height=330):
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(13,28,46,.62)",
+        font=dict(color="#dce8f5", family="Manrope"),
+        margin=dict(l=18, r=18, t=42, b=18),
+        legend=dict(bgcolor="rgba(0,0,0,0)", orientation="h", y=1.12),
+        xaxis=dict(gridcolor="rgba(180,205,230,.10)", zerolinecolor="rgba(180,205,230,.12)"),
+        yaxis=dict(gridcolor="rgba(180,205,230,.10)", zerolinecolor="rgba(180,205,230,.12)"),
+    )
+    return fig
+
+
+def simulate_glucose(
+    baseline_glucose: float,
+    meal_load: float,
+    activity: float,
+    sleep_hours: float,
+    stress: float,
+):
+    """
+    Toy 24-hour glucose-like signal for teaching time-series simulation.
+    It is not a physiological model and must not be interpreted clinically.
+    """
+    hours = np.linspace(0, 24, 289)
+    dt = hours[1] - hours[0]
+    glucose = np.zeros_like(hours)
+    glucose[0] = baseline_glucose
+
+    # Illustrative scenario parameters only.
+    recovery = 0.075 + 0.004 * activity + 0.0015 * max(0, sleep_hours - 6)
+    stress_offset = max(0, stress - 3) * 0.55
+    meal_times = np.array([8.0, 13.0, 19.5])
+    meal_weights = np.array([0.85, 1.0, 0.9])
+    meal_amplitudes = meal_load * meal_weights
+
+    for i in range(1, len(hours)):
+        h = hours[i]
+        meal_input = 0.0
+        for mt, amp in zip(meal_times, meal_amplitudes):
+            meal_input += amp * np.exp(-0.5 * ((h - mt) / 0.48) ** 2)
+        # First-order relaxation plus smooth meal pulses.
+        target = baseline_glucose + stress_offset
+        derivative = -recovery * (glucose[i - 1] - target) + meal_input
+        glucose[i] = glucose[i - 1] + derivative * dt
+    return hours, np.clip(glucose, 55, 300)
+
+
+def synthetic_cohort(n=240, seed=21):
+    """Generate fictional rows for demonstrating distributions only."""
+    rng = np.random.default_rng(seed)
+    age = rng.integers(18, 81, n)
+    bmi = np.clip(rng.normal(26.5, 4.8, n), 16, 48)
+    activity = np.clip(rng.normal(4.5, 2.0, n), 0, 10)
+    sleep = np.clip(rng.normal(7.0, 1.1, n), 3.5, 10)
+    glucose = np.clip(88 + 1.05 * (bmi - 23) + 0.22 * (age - 40)
+                      - 1.2 * activity + rng.normal(0, 12, n), 60, 220)
+    return pd.DataFrame({
+        "Participant": [f"SYN-{i:03d}" for i in range(1, n + 1)],
+        "Age": age,
+        "BMI": bmi.round(1),
+        "Activity (hrs/week)": activity.round(1),
+        "Sleep (hrs)": sleep.round(1),
+        "Illustrative glucose": glucose.round(1),
+    })
+
+
+# ---------------------------- Sidebar ----------------------------
+st.sidebar.markdown("## 🧬 BIOTWIN CONTROL")
+st.sidebar.caption("EDUCATIONAL DIGITAL TWIN • DEMO MODE")
+st.sidebar.markdown("---")
+
+profile_name = st.sidebar.text_input("Demo profile label", "MY-DEMO-TWIN")
+demo_token = stable_demo_id(profile_name.strip() or "MY-DEMO-TWIN")
+st.sidebar.markdown(
+    f"<div class='small-muted'>Local display token</div><div style='font-family:DM Mono;color:#00f5d4'>BT-{demo_token}</div>",
+    unsafe_allow_html=True,
+)
+st.sidebar.caption("Token is a display identifier, not encryption.")
+
+st.sidebar.markdown("### Scenario inputs")
+age = st.sidebar.slider("Age (years)", 18, 85, 35)
+bmi = st.sidebar.slider("BMI (kg/m²)", 16.0, 45.0, 25.0, 0.5)
+baseline_glucose = st.sidebar.slider("Starting glucose value (mg/dL)", 65, 180, 95)
+meal_load = st.sidebar.slider("Illustrative meal input", 0.0, 12.0, 5.0, 0.5)
+activity = st.sidebar.slider("Activity level (hours/week)", 0.0, 14.0, 4.0, 0.5)
+sleep_hours = st.sidebar.slider("Sleep duration (hours)", 3.0, 10.0, 7.0, 0.5)
+stress = st.sidebar.slider("Stress scenario (1 = low, 10 = high)", 1, 10, 4)
+
+st.sidebar.markdown("---")
+st.sidebar.info(
+    "Use fictional/demo values only. This app does not diagnose conditions, "
+    "estimate personal disease risk, or recommend medication."
+)
+
+# ---------------------------- Header ----------------------------
+st.markdown(
+    """
+    <div class="hero">
+      <div class="eyebrow">BIOINTELLIGENCE / DIGITAL HEALTH LAB</div>
+      <h1>🧬 BioTwin AI <span style="font-size:.48em;color:#b8c9dc">OS 4.0</span></h1>
+      <p>Interactive human-systems sandbox • scenario simulation • synthetic cohort analytics</p>
+      <span class="pill">◈ REAL-TIME SCENARIO ENGINE</span>
+      <span class="pill">◈ INTERACTIVE TELEMETRY</span>
+      <span class="pill">◈ SYNTHETIC COHORT LAB</span>
+      <span class="pill">◈ PRIVACY-FIRST DEMO</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.warning(
+    "**Research/learning demo only.** The charts are generated from simplified equations and "
+    "fictional data. They are not validated physiology, medical predictions, glucose monitoring, "
+    "or treatment guidance. Do not enter identifiable or real patient information."
+)
+
+hours, glucose_curve = simulate_glucose(
+    baseline_glucose, meal_load, activity, sleep_hours, stress
+)
+time_in_demo_band = float(np.mean((glucose_curve >= 70) & (glucose_curve <= 140)) * 100)
+peak_value = float(np.max(glucose_curve))
+mean_value = float(np.mean(glucose_curve))
+bmi_category = (
+    "Below 18.5" if bmi < 18.5 else
+    "18.5–24.9" if bmi < 25 else
+    "25.0–29.9" if bmi < 30 else
+    "30 or above"
+)
+
+# ---------------------------- KPI strip ----------------------------
+k1, k2, k3, k4 = st.columns(4)
+kpi_data = [
+    (k1, "SIMULATION WINDOW", "24 HOURS", "289 time points"),
+    (k2, "SIMULATED PEAK", f"{peak_value:.1f}", "mg/dL • model output"),
+    (k3, "SIMULATED MEAN", f"{mean_value:.1f}", "mg/dL • model output"),
+    (k4, "TIME IN DISPLAY BAND", f"{time_in_demo_band:.1f}%", "70–140 mg/dL • illustrative"),
+]
+for col, label, value, note in kpi_data:
+    with col:
+        st.markdown(
+            f"<div class='metric'><div class='metric-label'>{label}</div>"
+            f"<div class='metric-value'>{value}</div><div class='metric-note'>{note}</div></div>",
+            unsafe_allow_html=True,
         )
-        Gb = fasting_glucose * (1.0 - 0.55 * drug_effect)
-        Ib = 12.0
-        p1 = 0.028  # Glucose effectiveness
-        p2 = 0.025  # Insulin action decay
-        p3 = effective_Si * 0.000015
-        n_clear = 0.18  # Insulin clearance rate
 
-        dGdt = -p1 * (G - Gb) - X_ins * G + meal_flux
-        dXdt = -p2 * X_ins + p3 * (I - Ib)
-        dIdt = max(0.0, 0.08 * (G - Gb)) - n_clear * (I - Ib)
-        return [dGdt, dXdt, dIdt]
-
-    y0 = [fasting_glucose * (1.0 - 0.55 * drug_effect), 0.0, 12.0]
-    sol = odeint(bergman_odes, y0, t)
-    glucose_curve = np.clip(sol[:, 0], 52.0, 380.0)
-    return t, glucose_curve, drug_effect
-
-# =========================================================
-# 3. PDF LAB REPORT PARSER
-# =========================================================
-def parse_lab_pdf(raw_text):
-    extracted = {}
-    patterns = {
-        "sugar": r"(?:glucose|fbs|fasting blood sugar|blood sugar)[^\d]{0,15}(\d{2,3}(?:\.\d+)?)",
-        "chol": r"(?:total cholesterol|cholesterol)[^\d]{0,15}(\d{2,3}(?:\.\d+)?)",
-        "ldl": r"(?:ldl)[^\d]{0,15}(\d{2,3}(?:\.\d+)?)",
-        "hdl": r"(?:hdl)[^\d]{0,15}(\d{2,3}(?:\.\d+)?)",
-        "trig": r"(?:triglycerides|tg)[^\d]{0,15}(\d{2,3}(?:\.\d+)?)",
-        "bp": r"(?:blood pressure|bp|map)[^\d]{0,15}(\d{2,3})",
-        "bmi": r"(?:bmi)[^\d]{0,15}(\d{2}(?:\.\d+)?)",
-        "age": r"(?:age)[^\d]{0,10}(\d{2})"
-    }
-    txt = raw_text.lower()
-    for k, pat in patterns.items():
-        m = re.search(pat, txt)
-        if m:
-            extracted[k] = float(m.group(1))
-    return extracted
-
-# =========================================================
-# 4. SIDEBAR: BIOMETRIC INGESTION & PK/PD DOSING
-# =========================================================
-st.sidebar.header("🏥 1. Patient Biometric Ingestion")
-raw_id = st.sidebar.text_input("Patient ID / MRN (Auto-Hashed)", "JPR-SMS-2026-089")
-anon_hash = hashlib.sha256(raw_id.encode()).hexdigest()[:12].upper()
-st.sidebar.caption(f"Zero-PHI Twin Token: `BT-{anon_hash}`")
-
-mode = st.sidebar.radio("Input Source:", ["Clinical Biomarker Sliders", "Upload Diagnostic PDF"])
-defaults = {"age": 52, "bmi": 31.5, "bp": 108, "sugar": 148, "chol": 222, "ldl": 148, "hdl": 39, "trig": 185}
-
-if mode == "Upload Diagnostic PDF":
-    pdf_file = st.sidebar.file_uploader("Upload Blood Report PDF", type=["pdf"])
-    if pdf_file:
-        reader = PdfReader(pdf_file)
-        text_dump = "\n".join([p.extract_text() or "" for p in reader.pages])
-        parsed = parse_lab_pdf(text_dump)
-        defaults.update({k: int(v) if k in ["age", "bp", "sugar", "chol", "ldl", "hdl", "trig"] else v for k, v in parsed.items()})
-        st.sidebar.success(f"Parsed {len(parsed)} biomarkers automatically.")
-
-age = st.sidebar.slider("Age (Years)", 20, 85, int(defaults["age"]))
-sex = st.sidebar.selectbox("Biological Sex", ["Male", "Female"])
-bmi = st.sidebar.slider("BMI (kg/m²)", 17.0, 45.0, float(defaults["bmi"]), 0.5)
-bp = st.sidebar.slider("Mean Arterial BP (mmHg)", 65, 145, int(defaults["bp"]))
-sugar = st.sidebar.slider("Fasting Plasma Glucose (mg/dL)", 65, 280, int(defaults["sugar"]))
-chol = st.sidebar.slider("Total Cholesterol (mg/dL)", 110, 340, int(defaults["chol"]))
-ldl = st.sidebar.slider("LDL Cholesterol (mg/dL)", 40, 230, int(defaults["ldl"]))
-hdl = st.sidebar.slider("HDL Cholesterol (mg/dL)", 20, 95, int(defaults["hdl"]))
-trig = st.sidebar.slider("Triglycerides (mg/dL)", 50, 450, int(defaults["trig"]))
-
-st.sidebar.divider()
-st.sidebar.header("💊 2. PK/PD Drug & Dose Titration")
-drug_choice = st.sidebar.selectbox(
-    "Select Pharmacological Agent:",
-    [
-        "None (Untreated Baseline)",
-        "Metformin (Oral Biguanide)",
-        "Semaglutide (GLP-1 Agonist)",
-        "Empagliflozin (SGLT2 Inhibitor)"
-    ],
-    index=2
+st.write("")
+overview_tab, simulation_tab, biomarker_tab, cohort_tab, about_tab = st.tabs(
+    ["◈ Command Center", "◉ Scenario Simulator", "◎ Biomarker Explorer", "▦ Synthetic Cohort", "ⓘ Model Notes"]
 )
 
-dose_ranges = {
-    "None (Untreated Baseline)": (0.0, 0.0, 0.0, 0.0, "mg"),
-    "Metformin (Oral Biguanide)": (250.0, 2500.0, 1000.0, 250.0, "mg/day"),
-    "Semaglutide (GLP-1 Agonist)": (0.25, 2.0, 1.0, 0.25, "mg/week"),
-    "Empagliflozin (SGLT2 Inhibitor)": (5.0, 25.0, 10.0, 5.0, "mg/day")
-}
-d_min, d_max, d_def, d_step, d_unit = dose_ranges[drug_choice]
-dose_val = st.sidebar.slider(f"Administered Dose ({d_unit})", d_min, d_max, d_def, d_step) if d_max > 0 else 0.0
+# ---------------------------- Command Center ----------------------------
+with overview_tab:
+    left, right = st.columns([1.65, 1])
+    with left:
+        st.markdown("### 24-hour scenario signal")
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=hours, y=glucose_curve, mode="lines", name="Simulated signal",
+            line=dict(color="#00e5c3", width=3),
+            fill="tozeroy", fillcolor="rgba(0,229,195,.08)",
+        ))
+        fig.add_hrect(y0=70, y1=140, fillcolor="rgba(0,187,249,.08)",
+                      line_width=0, annotation_text="Reference display band (illustrative)")
+        for meal_hour, meal_name in [(8, "Meal 1"), (13, "Meal 2"), (19.5, "Meal 3")]:
+            fig.add_vline(x=meal_hour, line_dash="dot", line_color="rgba(167,139,250,.55)")
+            fig.add_annotation(x=meal_hour, y=1.02, yref="paper", text=meal_name,
+                               showarrow=False, font=dict(color="#b8a7ff", size=10))
+        fig.update_layout(
+            title="Synthetic glucose-like curve",
+            xaxis_title="Hour of day", yaxis_title="Illustrative value (mg/dL)",
+            yaxis_range=[50, max(160, peak_value + 15)],
+        )
+        st.plotly_chart(make_chart_layout(fig, 390), use_container_width=True)
+    with right:
+        st.markdown("### Twin snapshot")
+        st.markdown(
+            f"""
+            <div class="panel">
+              <div class="small-muted">PROFILE TOKEN</div>
+              <div style="font:500 1.1rem 'DM Mono';color:#00f5d4">BT-{demo_token}</div>
+              <hr style="border-color:rgba(180,205,230,.12)">
+              <div class="small-muted">SCENARIO PARAMETERS</div>
+              <p><b>Age:</b> {age} years</p>
+              <p><b>BMI input:</b> {bmi:.1f} <span class="small-muted">({bmi_category})</span></p>
+              <p><b>Activity:</b> {activity:.1f} hours/week</p>
+              <p><b>Sleep:</b> {sleep_hours:.1f} hours</p>
+              <p><b>Stress setting:</b> {stress}/10</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.markdown("### Signal summary")
+        st.metric("Peak-to-start change", f"{peak_value - baseline_glucose:+.1f} mg/dL")
+        st.metric("Display-band time", f"{time_in_demo_band:.1f}%")
+        st.caption("These metrics describe this toy simulation only.")
+    st.markdown("### System architecture")
+    a, b, c, d = st.columns(4)
+    for col, number, title, desc in [
+        (a, "01", "INPUT LAYER", "Fictional scenario controls"),
+        (b, "02", "SIMULATION", "Simple time-step equation"),
+        (c, "03", "ANALYTICS", "Summary statistics & charts"),
+        (d, "04", "VISUALIZATION", "Interactive Plotly dashboard"),
+    ]:
+        with col:
+            st.markdown(
+                f"<div class='panel'><div class='eyebrow'>{number}</div>"
+                f"<b>{title}</b><p class='small-muted'>{desc}</p></div>",
+                unsafe_allow_html=True,
+            )
 
-# =========================================================
-# 5. EXECUTE HYBRID SIMULATIONS
-# =========================================================
-# 1. ODE 24-Hour Continuous Glucose Dynamics
-t_hrs, g_base_curve, _ = simulate_24h_glucose_ode(sugar, bmi, "None (Untreated Baseline)", 0.0)
-_, g_sim_curve, pd_efficacy = simulate_24h_glucose_ode(sugar, bmi, drug_choice, dose_val)
+# ---------------------------- Scenario Simulator ----------------------------
+with simulation_tab:
+    st.markdown("### Scenario comparison lab")
+    st.caption("Compare the current scenario with a second set of illustrative assumptions.")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        alt_activity = st.slider("Alternative activity (hours/week)", 0.0, 14.0, min(10.0, activity + 2), 0.5)
+    with c2:
+        alt_sleep = st.slider("Alternative sleep (hours)", 3.0, 10.0, min(9.0, sleep_hours + 1), 0.5)
+    with c3:
+        alt_stress = st.slider("Alternative stress (1–10)", 1, 10, max(1, stress - 1))
 
-# Compute Time-in-Range (TIR: 70-140 mg/dL) & Hypoglycemia Safety Risk (<70 mg/dL)
+    alt_hours, alt_curve = simulate_glucose(
+        baseline_glucose, meal_load, alt_activity, alt_sleep, alt_stress
+    )
+    fig_compare = go.Figure()
+    fig_compare.add_trace(go.Scatter(
+        x=hours, y=glucose_curve, name="Current scenario",
+        line=dict(color="#00e5c3", width=3),
+    ))
+    fig_compare.add_trace(go.Scatter(
+        x=alt_hours, y=alt_curve, name="Alternative scenario",
+        line=dict(color="#a78bfa", width=3, dash="dash"),
+    ))
+    fig_compare.add_hrect(y0=70, y1=140, fillcolor="rgba(0,187,249,.07)", line_width=0)
+        fig_compare.update_layout(
+        title="Scenario A vs Scenario B",
+        xaxis_title="Hour of day", yaxis_title="Illustrative value (mg/dL)",
+    )
+    st.plotly_chart(make_chart_layout(fig_compare, 420), use_container_width=True)
+
+    alt_band = float(np.mean((alt_curve >= 70) & (alt_curve <= 140)) * 100)
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Current display-band time", f"{time_in_demo_band:.1f}%")
+    m2.metric("Alternative display-band time", f"{alt_band:.1f}%", f"{alt_band-time_in_demo_band:+.1f} pp")
+    m3.metric("Alternative peak", f"{np.max(alt_curve):.1f} mg/dL")
+    st.info("A change in this model's output is not evidence that a real-world intervention will have the same effect.")
+
+# ---------------------------- Biomarker Explorer ----------------------------
+with biomarker_tab:
+    st.markdown("### Input profile explorer")
+    st.caption("This panel visualizes the scenario inputs. It does not classify health or diagnose disease.")
+    profile = pd.DataFrame({
+        "Input": ["Age", "BMI", "Starting glucose", "Activity", "Sleep", "Stress"],
+        "Value": [age, bmi, baseline_glucose, activity, sleep_hours, stress],
+        "Unit": ["years", "kg/m²", "mg/dL", "hours/week", "hours", "1–10 scale"],
+    })
+    display_profile = profile.copy()
+    display_profile["Normalized display"] = (
+        display_profile["Value"] / display_profile["Value"].abs().max() * 100
+    ).round(1)
+    fig_bar = px.bar(
+        display_profile, x="Input", y="Normalized display", color="Input",
+        hover_data=["Value", "Unit"], title="Relative input scale (normalized independently)"
+    )
+    fig_bar.update_layout(showlegend=False, yaxis_title="Relative display (0–100)")
+    st.plotly_chart(make_chart_layout(fig_bar, 360), use_container_width=True)
+
+    categories = ["Starting glucose", "BMI", "Age", "Activity", "Sleep", "Stress"]
+    values = [
+        baseline_glucose / 180,
+        bmi / 45,
+        age / 85,
+        activity / 14,
+        sleep_hours / 10,
+        stress / 10,
+    ]
+    fig_radar = go.Figure()
+    fig_radar.add_trace(go.Scatterpolar(
+        r=values + values[:1], theta=categories + categories[:1],
+        fill="toself", name="Current inputs",
+        line=dict(color="#00e5c3", width=2),
+    ))
+    fig_radar.update_layout(
+        title="Scenario radar (scaled to slider maximums)",
+        polar=dict(
+            bgcolor="rgba(13,28,46,.55)",
+            radialaxis=dict(visible=True, range=[0, 1], gridcolor="rgba(180,205,230,.15)"),
+            angularaxis=dict(gridcolor="rgba(180,205,230,.15)"),
+        ),
+    )
+    st.plotly_chart(make_chart_layout(fig_radar, 390), use_container_width=True)
+    st.dataframe(profile, use_container_width=True, hide_index=True)
+
+# ---------------------------- Synthetic Cohort ----------------------------
+with cohort_tab:
+    st.markdown("### Synthetic population analytics")
+    st.caption("All rows below are randomly generated fictional records. They are not real people or clinical data.")
+    cohort_size = st.select_slider("Synthetic cohort size", options=[100, 150, 200, 240, 300, 500], value=240)
+    seed = st.number_input("Random seed", min_value=0, max_value=99999, value=21, step=1)
+    cohort = synthetic_cohort(int(cohort_size), int(seed))
+
+    ca, cb, cc = st.columns(3)
+    ca.metric("Synthetic records", f"{len(cohort):,}")
+    cb.metric("Mean illustrative glucose", f"{cohort['Illustrative glucose'].mean():.1f}")
+    cc.metric("Mean BMI input", f"{cohort['BMI'].mean():.1f}")
+
+    hist = px.histogram(
+        cohort, x="Illustrative glucose", nbins=24, marginal="box",
+        title="Distribution of synthetic glucose-like values",
+        color_discrete_sequence=["#00cdb5"],
+    )
+    st.plotly_chart(make_chart_layout(hist, 370), use_container_width=True)
+
+    scatter = px.scatter(
+        cohort, x="BMI", y="Illustrative glucose", color="Activity (hrs/week)",
+        size="Sleep (hrs)", hover_data=["Participant", "Age"],
+        title="Synthetic BMI vs illustrative glucose-like value",
+        color_continuous_scale="Teal",
+    )
+    st.plotly_chart(make_chart_layout(scatter, 410), use_container_width=True)
+
+    st.dataframe(cohort.head(30), use_container_width=True, hide_index=True)
+    csv = cohort.to_csv(index=False).encode("utf-8")
+    st.download_button(
+        "⬇ Download synthetic cohort CSV",
+        data=csv,
+        file_name="biotwin_synthetic_cohort.csv",
+        mime="text/csv",
+        use_container_width=False,
+    )
+
+# ---------------------------- About / Model Notes ----------------------------
+with about_tab:
+    st.markdown("### What this application actually does")
+    st.markdown(
+        """
+        - Accepts adjustable **fictional scenario inputs** from the sidebar.
+        - Runs a small numerical time-step simulation to create a smooth 24-hour curve.
+        - Compares two sets of assumptions using the same illustrative equation.
+        - Visualizes user-entered scenario parameters and randomly generated synthetic records.
+        - Exports the synthetic cohort as a CSV file.
+        """
+    )
+    st.markdown("### What it does not do")
+    st.error(
+        "It does not calculate a validated diabetes score, predict an individual's disease risk, "
+        "model real insulin pharmacology, simulate medication effects, recommend drugs or doses, "
+        "or replace a clinician or laboratory measurement."
+    )
+    st.markdown("### Why the original ML approach was changed")
+    st.write(
+        "A general-purpose diabetes progression dataset contains standardized research features "
+        "and a progression target. Renaming those columns as cholesterol, LDL, HDL, triglycerides "
+        "and glucose does not make them those clinical measurements. Training a model on that "
+        "mismatched mapping and presenting its output as patient risk would be misleading. "
+        "This version therefore avoids presenting an unvalidated clinical prediction."
+    )
+    st.markdown("### Suggested next engineering milestones")
+    st.markdown(
+        """
+        1. Add automated tests for the simulation functions.
+        2. Add authentication only if there is a real, secure user-management requirement.
+        3. Store no personal health information in this demo.
+        4. If this is ever intended for clinical research, work with qualified clinicians,
+           validated datasets, documented protocols, ethics review, and formal model validation.
+        """
+    )
+
+st.markdown("---")
+st.markdown(
+    "<div style='text-align:center;color:#71869d;font-size:.75rem'>"
+    "BIOTWIN AI • EDUCATIONAL DIGITAL TWIN SANDBOX • SYNTHETIC DATA ONLY"
+    "</div>",
+    unsafe_allow_html=True,
+)
