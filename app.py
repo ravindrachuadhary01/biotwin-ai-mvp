@@ -328,21 +328,39 @@ with simulation_tab:
     alt_hours, alt_curve = simulate_glucose(
         baseline_glucose, meal_load, alt_activity, alt_sleep, alt_stress
     )
-    fig_compare = go.Figure()
+        fig_compare = go.Figure()
+
     fig_compare.add_trace(go.Scatter(
-        x=hours, y=glucose_curve, name="Current scenario",
+        x=hours,
+        y=glucose_curve,
+        name="Current scenario",
         line=dict(color="#00e5c3", width=3),
     ))
+
     fig_compare.add_trace(go.Scatter(
-        x=alt_hours, y=alt_curve, name="Alternative scenario",
+        x=alt_hours,
+        y=alt_curve,
+        name="Alternative scenario",
         line=dict(color="#a78bfa", width=3, dash="dash"),
     ))
-    fig_compare.add_hrect(y0=70, y1=140, fillcolor="rgba(0,187,249,.07)", line_width=0)
-        fig_compare.update_layout(
-        title="Scenario A vs Scenario B",
-        xaxis_title="Hour of day", yaxis_title="Illustrative value (mg/dL)",
+
+    fig_compare.add_hrect(
+        y0=70,
+        y1=140,
+        fillcolor="rgba(0,187,249,.07)",
+        line_width=0,
     )
-    st.plotly_chart(make_chart_layout(fig_compare, 420), use_container_width=True)
+
+    fig_compare.update_layout(
+        title="Scenario A vs Scenario B",
+        xaxis_title="Hour of day",
+        yaxis_title="Illustrative value (mg/dL)",
+    )
+
+    st.plotly_chart(
+        make_chart_layout(fig_compare, 420),
+        use_container_width=True,
+    )
 
     alt_band = float(np.mean((alt_curve >= 70) & (alt_curve <= 140)) * 100)
     m1, m2, m3 = st.columns(3)
