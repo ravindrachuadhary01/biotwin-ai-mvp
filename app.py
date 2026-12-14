@@ -357,44 +357,21 @@ st.sidebar.info(
 )
 
 
+
 # ------------------------- HEADER -------------------------
 
-st.markdown(
-    """
-    <div class="hero">
-        <div class="eyebrow">
-            BIOINTELLIGENCE / DIGITAL HEALTH LAB
-        </div>
+st.markdown("""
+<div class="hero">
+<div class="eyebrow">BIOINTELLIGENCE / DIGITAL HEALTH LAB</div>
+<h1>🧬 BioTwin AI <span style="font-size:.48em;color:#b8c9dc">OS 4.0</span></h1>
+<p>Interactive human-systems sandbox | Scenario simulation | Synthetic cohort analytics</p>
+<span class="pill">◈ SCENARIO ENGINE</span>
+<span class="pill">◈ INTERACTIVE TELEMETRY</span>
+<span class="pill">◈ SYNTHETIC COHORT LAB</span>
+<span class="pill">◈ DEMO MODE</span>
+</div>
+""", unsafe_allow_html=True)
 
-        <h1>
-            🧬 BioTwin AI
-            <span style="font-size:.48em;color:#b8c9dc">
-                OS 4.0
-            </span>
-        </h1>
-
-        <p>
-            Interactive human-systems sandbox |
-            Scenario simulation |
-            Synthetic cohort analytics
-        </p>
-
-        <span class="pill">◈ SCENARIO ENGINE</span>
-        <span class="pill">◈ INTERACTIVE TELEMETRY</span>
-        <span class="pill">◈ SYNTHETIC COHORT LAB</span>
-        <span class="pill">◈ DEMO MODE</span>
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
-st.warning(
-    "Research and learning demo only. Charts use simplified "
-    "equations and fictional data. They are not validated "
-    "physiology, medical predictions, glucose monitoring, "
-    "or treatment guidance. Do not enter identifiable "
-    "or real patient information."
-)
 
 
 # ------------------------- SIMULATION -------------------------
